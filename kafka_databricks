@@ -1,0 +1,144 @@
+import subprocess
+import sys
+import uuid
+
+# Install confluent-kafka if not already installed
+try:
+    import confluent_kafka
+except ImportError:
+    print("Installing confluent-kafka package...")
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "confluent-kafka"])
+    import confluent_kafka
+
+from confluent_kafka import Consumer, KafkaError, KafkaException
+import json
+import time
+
+# Kafka configuration
+conf = {
+    'bootstrap.servers': 'pkc-9q8rv.ap-south-2.aws.confluent.cloud:9092',
+    'security.protocol': 'SASL_SSL',
+    'sasl.mechanism': 'PLAIN',
+    'sasl.username': 'VZQ5LDR3TIXIMCVM',
+    'sasl.password': 'cflt8Tik7ge1l5in2XbDk4RccmZ8j19w71t5ejazO5MDJ7GeZnI2gNuW9K5ObSZA',
+    'group.id': f'python-consumer-{str(uuid.uuid4())}',
+    'auto.offset.reset': 'earliest',
+    'enable.auto.commit': True
+}
+
+# Topic to consume from
+topic = 'NEWWEB_TOPIC'
+
+def list_topics():
+    """
+    List all available topics in the Kafka cluster using Consumer
+    """
+    from confluent_kafka import Consumer
+    
+    # Create a temporary consumer to get metadata
+    temp_consumer = Consumer(conf)
+    
+    print("Fetching available topics...")
+    try:
+        cluster_metadata = temp_consumer.list_topics(timeout=10)
+        
+        print(f"\nAvailable topics in cluster:")
+        print("-" * 50)
+        
+        topics = cluster_metadata.topics
+        if topics:
+            for topic_name in topics:
+                print(f"- {topic_name}")
+            print("-" * 50)
+            print(f"Total topics: {len(topics)}")
+            
+            if topic in topics:
+                print(f"\n✓ Topic '{topic}' exists!")
+            else:
+                print(f"\n✗ Topic '{topic}' NOT found in available topics")
+                print(f"\nDid you mean one of these similar topics?")
+                for t in topics:
+                    if topic.lower() in t.lower() or t.lower() in topic.lower():
+                        print(f"  - {t}")
+        else:
+            print("No topics found or unable to retrieve topics")
+        
+        temp_consumer.close()
+        return topics
+    except Exception as e:
+        print(f"Error fetching topics: {e}")
+        temp_consumer.close()
+        return None
+
+def consume_messages():
+    """
+    Consume messages from the Kafka topic
+    """
+    # Create Consumer instance
+    consumer = Consumer(conf)
+    
+    # Subscribe to topic
+    consumer.subscribe([topic])
+    
+    print(f"Starting to consume messages from topic: {topic}")
+    print("Press Ctrl+C to stop consuming...")
+    
+    try:
+        while True:
+            # Poll for messages (timeout 1.0 seconds)
+            msg = consumer.poll(1.0)
+            
+            if msg is None:
+                continue
+            
+            if msg.error():
+                if msg.error().code() == KafkaError._PARTITION_EOF:
+                    # End of partition event - not an error
+                    print(f"Reached end of partition {msg.topic()} [{msg.partition()}]")
+                else:
+                    # Actual error
+                    print(f"Error: {msg.error()}")
+                continue
+            
+            # Successfully received message
+            print(f"\nReceived message:")
+            print(f"Topic: {msg.topic()}")
+            print(f"Partition: {msg.partition()}")
+            print(f"Offset: {msg.offset()}")
+            print(f"Key: {msg.key().decode('utf-8') if msg.key() else 'None'}")
+            print(f"Value: {msg.value().decode('utf-8') if msg.value() else 'None'}")
+            
+            # Try to parse as JSON if possible
+            try:
+                value = msg.value().decode('utf-8')
+                json_data = json.loads(value)
+                print(f"JSON Data: {json.dumps(json_data, indent=2)}")
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                # Not JSON, just print the raw value
+                pass
+            
+            print("-" * 50)
+            
+    except KeyboardInterrupt:
+        print("\nStopping consumer...")
+    except KafkaException as e:
+        print(f"Kafka Exception: {e}")
+    finally:
+        # Close down consumer to commit final offsets
+        consumer.close()
+        print("Consumer closed successfully")
+
+if __name__ == '__main__':
+    # First, list all available topics
+    available_topics = list_topics()
+    
+    # Check if the desired topic exists
+    if available_topics and topic in available_topics:
+        print(f"\nProceeding to consume from topic: {topic}\n")
+        consume_messages()
+    else:
+        print(f"\nCannot consume from topic '{topic}' - it does not exist or is not accessible.")
+        print("Please check:")
+        print("1. The topic name is correct (case-sensitive)")
+        print("2. You have proper ACL permissions for this topic")
+        print("3. The topic is in the same cluster as your API credentials")
