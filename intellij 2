@@ -1,0 +1,51 @@
+## INTELLIJ FOLKS
+
+##🔴🔴🔴🔴🔴STEP 1 ---- Add below Line BEFORE   conf = SparkConf()
+
+
+os.environ['PYSPARK_SUBMIT_ARGS'] = '--packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.2.0 pyspark-shell'
+
+
+
+
+
+
+
+##🔴🔴🔴🔴🔴STEP 2 ---- ADD BELOW LINES after HADOOP_HOME and before JAVA_HOME
+
+os.environ["PATH"] += os.pathsep + os.path.join(hadoop_home, "bin")
+os.environ["SPARK_LOCAL_IP"] = "127.0.0.1"
+
+
+
+
+
+
+
+
+##🔴🔴🔴🔴🔴STEP 3 ---- ADD BELOW CODE AFTER 6 CIRCLES
+
+print()
+
+spark.sparkContext.setLogLevel("ERROR")
+import uuid
+kafka_df = spark.readStream \
+    .format("kafka") \
+    .option("kafka.bootstrap.servers", "pkc-9q8rv.ap-south-2.aws.confluent.cloud:9092") \
+    .option("kafka.security.protocol", "SASL_SSL") \
+    .option("kafka.sasl.mechanism", "PLAIN") \
+    .option("kafka.sasl.jaas.config", '''org.apache.kafka.common.security.plain.PlainLoginModule required 
+    username="WERDOR7OSDKBOSJV" password="cfltRqvDk1tSjCQLhIbu41eS9k01SZkfKl++SftMD6lb2OONDWBb8NnEnSA+M4sQ";''') \
+    .option("subscribe", "STUDENT_TOPIC") \
+    .option("startingOffsets", "earliest") \
+    .option("groupId", str(uuid.uuid4())) \
+    .load()
+
+kafka_df = kafka_df.selectExpr( "CAST(value AS STRING)")
+
+
+query = kafka_df.writeStream \
+    .format("console") \
+    .start()
+
+query.awaitTermination()
